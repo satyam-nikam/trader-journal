@@ -1,36 +1,20 @@
 import { getAuthenticatedUser, UnauthorizedError } from "@/lib/auth";
-import {
-  getDashboardDataByDateRange,
-  getDashboardDataByTrades,
-} from "@/services/dashboard.service";
+import { getDashboard } from "@/services/dashboard.service";
+import { DASHBOARD_FILTERS } from "@/types/dashboard.types";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function POST(res: NextRequest) {
+export async function GET(req: NextRequest) {
   try {
-    const user = getAuthenticatedUser(res);
-    const body = await res.json();
-    const { startDate, endDate, tradeCount } = body;
-    const dataByDate = await getDashboardDataByDateRange(
-      user.userId,
-      startDate,
-      endDate,
-    );
-    
-    const dataByTrades = await getDashboardDataByTrades(user.userId, tradeCount);
-    return NextResponse.json({
-      success: true,
-      dashboardData: { dataByDate, dataByTrades },
-    });
+    const { userId } = getAuthenticatedUser(req);
+    const param = req.nextUrl.searchParams.get("filter");
+    const filter = DASHBOARD_FILTERS.find((f) => f === param) ?? "30days";
+    return NextResponse.json({ success: true, ...(await getDashboard(userId, filter)) });
   } catch (error) {
+    const unauthorized = error instanceof UnauthorizedError;
+    if (!unauthorized) console.error(error);
     return NextResponse.json(
-      {
-        success: false,
-        message:
-          error instanceof Error ? error.message : "Something went wrong",
-      },
-      {
-        status: error instanceof UnauthorizedError ? 401 : 500,
-      },
+      { success: false, message: unauthorized ? "Unauthorized" : "Unable to load dashboard" },
+      { status: unauthorized ? 401 : 500 },
     );
   }
 }

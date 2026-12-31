@@ -1,86 +1,61 @@
 import { prisma } from "@/lib/db";
+import type { DashboardFilter } from "@/types/dashboard.types";
 
+type Row = {
+  result: string | null;
+  entryDate: string | null;
+  totalPnl: number | null;
+  capitalUsed: number | null;
+  riskReward: number | null;
+};
 
-export const getDashboardDataByTrades = async (userId: number, tradeCount: number) => {
-    
-    const trades = await prisma.trade.findMany({
-        orderBy: {
-            id: "asc",
-        },
-        where: {
-            userId,
-        },
-        take: tradeCount,
-    });
+const LAST_TRADES: Partial<Record<DashboardFilter, number>> = { "10trades": 10, "30trades": 30 };
+const LAST_DAYS: Partial<Record<DashboardFilter, number>> = { "30days": 30, "3months": 91, "6months": 182, "1year": 365 };
 
-    const profitableTrades = trades.filter((trade: any) => trade.result === "win");
-    const lossTrades = trades.filter((trade: any) => trade.result === "loss");
-    const capitalUsed = trades.reduce((acc: number, trade: any) => acc + trade.capitalUsed, 0);
-    const totalPnl = trades.reduce((acc: number, trade: any) => acc + trade.totalPnl, 0);
-    const bestTrade = trades.reduce((best: any, trade: any) => {
-        if (!best || trade.totalPnl > best.totalPnl) {
-            return trade;
-        }
-        return best;
-    }, null);
+export const getDashboard = async (userId: number, filter: DashboardFilter) => {
+  const days = LAST_DAYS[filter];
+  const since = days ? new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10) : undefined;
 
-    const worstTrade = trades.reduce((worst: any, trade: any) => {
-        if (!worst || trade.totalPnl < worst.totalPnl) {
-            return trade;
-        }
-        return worst;
-    }, null);
+  // Newest first so "last N" is really the last N; open trades have no P/L yet.
+  const rows = await prisma.trade.findMany({
+    where: { userId, tradeStatus: "closed", ...(since && { entryDate: { gte: since } }) },
+    orderBy: [{ entryDate: "desc" }, { id: "desc" }],
+    take: LAST_TRADES[filter],
+  });
+  const trades: Row[] = rows.reverse();
 
+  let wins = 0;
+  let losses = 0;
+  let streak = { value: 0, type: "none" };
+  const chartData = trades.map((t, i) => {
+    if (t.result === "win") wins++;
+    if (t.result === "loss") losses++;
+    const type = t.result === "win" ? "winning" : t.result === "loss" ? "losing" : "breakeven";
+    streak = { type, value: streak.type === type ? streak.value + 1 : 1 };
     return {
-        totalTrades: trades.length,
-        profitableTrades: profitableTrades.length,
-        lossTrades: lossTrades.length,
-        capitalUsed,
-        totalPnl,
-        bestTrade,
-        worstTrade,
+      label: `${t.entryDate?.slice(5) ?? ""} #${i + 1}`,
+      pnl: t.totalPnl ?? 0,
+      winRate: Math.round((wins / (i + 1)) * 100),
+      risk: t.riskReward ?? 0,
     };
-}
+  });
 
-export const getDashboardDataByDateRange = async (userId: number, startDate: string, endDate: string) => {
-    const trades = await prisma.trade.findMany({
-        orderBy: {
-            id: "asc",
-        },
-        where: {
-            userId,
-            entryDate: {
-                gte: startDate,
-                lte: endDate,
-            },
-        },
-    });
+  const byPnl = [...trades].sort((a, b) => (b.totalPnl ?? 0) - (a.totalPnl ?? 0));
+  const summary = (t?: Row) => ({
+    amount: t?.totalPnl ?? 0,
+    percent: t?.capitalUsed ? Number((((t.totalPnl ?? 0) / t.capitalUsed) * 100).toFixed(1)) : 0,
+  });
 
-    const profitableTrades = trades.filter((trade: any) => trade.result === "profit");
-    const lossTrades = trades.filter((trade: any) => trade.result === "loss");
-    const capitalUsed = trades.reduce((acc: number, trade: any) => acc + trade.capitalUsed, 0);
-    const totalPnl = trades.reduce((acc: number, trade: any) => acc + trade.totalPnl, 0);
-    const bestTrade = trades.reduce((best: any, trade: any) => {
-        if (!best || trade.totalPnl > best.totalPnl) {
-            return trade;
-        }
-        return best;
-    }, null);
-
-    const worstTrade = trades.reduce((worst: any, trade: any) => {
-        if (!worst || trade.totalPnl < worst.totalPnl) {
-            return trade;
-        }
-        return worst;
-    }, null);
-
-    return {
-        totalTrades: trades.length,
-        profitableTrades: profitableTrades.length,
-        lossTrades: lossTrades.length,
-        capitalUsed,
-        totalPnl,
-        bestTrade,
-        worstTrade,
-    };
-}
+  return {
+    stats: {
+      profitableTrades: wins,
+      lossTrades: losses,
+      capitalUsed: trades.reduce((sum, t) => sum + (t.capitalUsed ?? 0), 0),
+      netPnL: trades.reduce((sum, t) => sum + (t.totalPnl ?? 0), 0),
+      bestTrade: summary(byPnl[0]),
+      worstTrade: summary(byPnl.at(-1)),
+      streak,
+    },
+    chartData,
+  };
+};

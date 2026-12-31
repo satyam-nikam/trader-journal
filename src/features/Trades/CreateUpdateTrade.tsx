@@ -166,7 +166,7 @@ export default function CreateUpdateTrade() {
         totalPnl: tradeData?.trade?.totalPnl,
         tradeStatus: tradeData?.trade?.tradeStatus,
         result: tradeData?.trade?.result,
-        strategy: tradeData?.trade?.strategy,
+        strategy: Number(tradeData?.trade?.strategy) || 0,
         rulesFollowed: tradeData?.trade?.rulesFollowed,
         notes: tradeData?.trade?.notes,
         tradeImg: tradeData?.trade?.tradeImg

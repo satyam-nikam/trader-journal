@@ -2,16 +2,14 @@
 
 import { useToast } from "@/components/common/ToastProvider";
 import { useLogin, useRegister, useVerifyOTP } from "@/hooks/useAuth";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import useUserStore from "@/store/UserStore";
 import { MdOutlineRemoveRedEye } from "react-icons/md";
 import { FaRegEyeSlash } from "react-icons/fa";
 
 export default function Login() {
-  const router = useRouter();
   const { showToast } = useToast();
-  const { UserID, setUserID } = useUserStore();
+  const { setUserID, resetUser } = useUserStore();
   const { mutate: registerMutate, isPending: registerPending } = useRegister();
   const { mutate: loginMutate, isPending: loginPending } = useLogin();
   const { mutate: verifyOtpMutate, isPending: verifyOtpPending } =
@@ -20,18 +18,15 @@ export default function Login() {
   const [tab, setTab] = useState<"login" | "register" | "2fa">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [timer, setTimer] = useState(120);
-  const [pendingUserId, setPendingUserId] = useState(0);
   const otpRefs = [
     useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null),
   ];
-  useEffect(() => {
-    if (UserID > 0) {
-      router.replace("/dashboard");
-    }
-  }, [UserID, router]);
+  // The server redirects signed-in users away from /login, so any stored ID here is stale.
+  const [redirecting, setRedirecting] = useState(false);
+  useEffect(() => resetUser(), [resetUser]);
 
   const [user, setUser] = useState({
     fullname: "",
@@ -64,6 +59,9 @@ export default function Login() {
     return () => clearInterval(interval);
   }, [tab, timer]);
 
+  useEffect(() => {
+    if (tab === "2fa") otpRefs[0].current?.focus();
+  }, [tab]);
   const formatTimer = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -131,7 +129,6 @@ export default function Login() {
               response?.message ||
                 "Valid credentials. Please enter the OTP sent to your email.",
             );
-            setPendingUserId(response?.data?.id || response?.user?.id || 0);
             setTimer(120);
             setTab("2fa");
           } else {
@@ -157,8 +154,9 @@ export default function Login() {
     );
   };
 
-  const verifyOtp = () => {
-    if (!user.otp || user.otp.length < 4) {
+  const verifyOtp = (otp = user.otp) => {
+    if (verifyOtpPending || redirecting) return;
+    if (otp.length < 4) {
       setUser((state) => ({
         ...state,
         otpErr: "Please enter the 4-digit OTP",
@@ -169,7 +167,7 @@ export default function Login() {
     setUser((state) => ({ ...state, otpErr: "" }));
 
     verifyOtpMutate(
-      { email: user.email, otp: user.otp }, // pass whatever your API expects
+      { email: user.email, otp },
       {
         onSuccess: (response: any) => {
           if (response.success) {
@@ -177,24 +175,10 @@ export default function Login() {
               "success",
               response?.message || "OTP verified successfully",
             );
-            if (pendingUserId > 0) {
-              setUserID(pendingUserId);
-            }
-            setPendingUserId(0);
-            router.replace("/dashboard");
-            console.log("otp verified");
-            setUser({
-              email: "",
-              password: "",
-              fullname: "",
-              emailErr: "",
-              passwordErr: "",
-              repassword: "",
-              repasswordErr: "",
-              failErr: "",
-              otp: "",
-              otpErr: "",
-            });
+            setRedirecting(true);
+            setUserID(response.data.id);
+            // Full navigation: sends the new cookie and skips any cached redirect to /login.
+            window.location.replace("/dashboard");
           } else {
             showToast(
               "error",
@@ -240,6 +224,7 @@ export default function Login() {
 
     // move focus to next input if value is entered
     if (value && index < 3) otpRefs[index + 1].current?.focus();
+    if (value && combined.length === 4) verifyOtp(combined);
   };
 
   // move focus to previous input on backspace if current input is empty
@@ -249,8 +234,25 @@ export default function Login() {
     }
   };
 
+  const handleOtpPaste = (e: React.ClipboardEvent) => {
+    e.preventDefault();
+    const otp = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 4);
+    setUser((prev) => ({ ...prev, otp }));
+    if (otp.length === 4) verifyOtp(otp);
+  };
   const handleResendOtp = () => {
-    if (timer > 0) return;
+    if (timer > 0 || loginPending) return;
+    // Signing in again is what generates and emails a new code.
+    loginMutate(
+      { email: user.email, password: user.password },
+      {
+        onSuccess: (response: any) => {
+          showToast(response.success ? "success" : "error", response.message);
+          if (response.success) setTimer(120);
+        },
+        onError: (error: any) => showToast("error", error.message),
+      },
+    );
 
     setUser((state) => ({
       ...state,
@@ -258,7 +260,6 @@ export default function Login() {
       otpErr: "",
     }));
 
-    setTimer(120);
   };
 
   const register = (e: any) => {
@@ -392,7 +393,10 @@ export default function Login() {
           </div>
 
           {/* login */}
-          <div className={`${tab === "login" ? "block" : "hidden"} space-y-4`}>
+          <div
+            className={`${tab === "login" ? "block" : "hidden"} space-y-4`}
+            onKeyDown={(e) => e.key === "Enter" && !loginPending && login(e)}
+          >
             <div>
               <p className="text-3xl font-bold text-center text-white">
                 Welcome Back
@@ -516,6 +520,8 @@ export default function Login() {
                     value={user.otp[index] || ""}
                     onChange={(e) => handleOtpChange(index, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                    onPaste={handleOtpPaste}
+                    autoComplete="one-time-code"
                     className="border border-[#ffffff0f] rounded-lg w-12 h-12 text-center text-lg bg-white/5 placeholder:text-sm text-white focus:outline-none focus:border-white/30"
                     placeholder="_"
                   />
@@ -527,11 +533,11 @@ export default function Login() {
             <div>
               <button
                 type="button"
-                onClick={verifyOtp}
-                disabled={verifyOtpPending}
+                onClick={() => verifyOtp()}
+                disabled={verifyOtpPending || redirecting}
                 className="w-full bg-[#6c47ff] hover:bg-[#5a3ae8] text-white font-bold py-3 px-4 rounded-lg cursor-pointer disabled:opacity-50"
               >
-                {verifyOtpPending ? "Verifying..." : "Verify OTP"}
+                {redirecting ? "Opening dashboard..." : verifyOtpPending ? "Verifying..." : "Verify OTP"}
               </button>
             </div>
 

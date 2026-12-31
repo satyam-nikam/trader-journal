@@ -1,15 +1,5 @@
-export const getDashboardDataApi = async (
-  userId: number,
-  startDate: string,
-  endDate: string,
-  tradeCount: number,
-) => {
-  const res = await fetch("/api/dashboard/getDashboardData", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ userId, startDate, endDate, tradeCount }),
-  });
-  return res.json();
-};
+import { request } from "@/lib/api-client";
+import type { DashboardFilter } from "@/types/dashboard.types";
+
+export const getDashboardDataApi = (filter: DashboardFilter) =>
+  request(`/api/dashboard/getDashboardData?filter=${filter}`);

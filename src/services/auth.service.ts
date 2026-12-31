@@ -4,6 +4,10 @@ import { comparePassword } from "@/lib/bcrypt";
 import { generateOTP } from "@/lib/otp";
 import { Resend } from 'resend';
 
+// In memory: resets on restart and is per server instance.
+const MAX_OTP_ATTEMPTS = 5;
+const otpAttempts = new Map<string, number>();
+
 export const registerUser = async (
   fullName: string,
   email: string,
@@ -113,6 +117,8 @@ export const saveOTP = async (
     Date.now() + 2 * 60 * 1000
   );
 
+  otpAttempts.delete(email.toLowerCase());
+
   return prisma.user.update({
     where: { email },
     data: {
@@ -133,7 +139,14 @@ export const verifyOTP = async (
   if (!user) {
     throw new Error("User not found");
   }
-  if (user.otp !== otp) {
+  const key = email.toLowerCase();
+  const attempts = (otpAttempts.get(key) ?? 0) + 1;
+  otpAttempts.set(key, attempts);
+  if (attempts > MAX_OTP_ATTEMPTS) {
+    throw new Error("Too many attempts. Request a new OTP.");
+  }
+
+  if (!user.otp || user.otp !== otp) {
     throw new Error("Invalid OTP");
   }
 

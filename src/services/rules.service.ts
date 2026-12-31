@@ -6,11 +6,6 @@ export const getAllRules = async (userId: number) => {
       userId,
     },
   });
-  if (rulesCount === 0) {
-    throw new Error(
-      "No rules found"
-    );
-  }
 
   const rules = await prisma.rules.findMany({
     orderBy: {

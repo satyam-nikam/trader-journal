@@ -1,5 +1,3 @@
-export const generateOTP = () => {
-    return Math.floor(
-        1000 + Math.random() * 9000
-    ).toString();
-};
+import { randomInt } from "crypto";
+
+export const generateOTP = () => randomInt(1000, 10000).toString();

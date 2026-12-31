@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { FiArrowUpRight, FiArrowDownRight, FiDollarSign, FiBarChart2, FiTrendingUp, FiTarget, FiShield } from "react-icons/fi";
 import Graph from "@/components/common/Graph";
 import useUserStore from "@/store/UserStore";
 import { useGetDashboardData } from "@/hooks/useDashboard";
+import type { DashboardFilter } from "@/types/dashboard.types";
 
 const FILTERS = [
   { key: "10trades", label: "Last 10 trades" },
@@ -15,154 +16,17 @@ const FILTERS = [
   { key: "1year", label: "Last 1 year trades" },
 ] as const;
 
-type FilterKey = (typeof FILTERS)[number]["key"];
-
-type TradePoint = {
-  label: string;
-  pnl: number;
-  winRate: number;
-  risk: number;
-};
-
-const analyticsData: Record<FilterKey, { stats: Record<string, any>; chartData: TradePoint[] }> = {
-  "10trades": {
-    stats: {
-      profitableTrades: 7,
-      lossTrades: 3,
-      capitalUsed: 12500,
-      netPnL: 1840,
-      bestTrade: { amount: 3200, percent: 26.4 },
-      worstTrade: { amount: -1180, percent: -9.8 },
-      streak: { value: 4, type: "winning" },
-    },
-    chartData: [
-      { label: "T1", pnl: 420, winRate: 62, risk: 1.2 },
-      { label: "T2", pnl: -180, winRate: 41, risk: 1.8 },
-      { label: "T3", pnl: 930, winRate: 74, risk: 1.1 },
-      { label: "T4", pnl: 310, winRate: 69, risk: 1.3 },
-      { label: "T5", pnl: -250, winRate: 38, risk: 1.9 },
-      { label: "T6", pnl: 760, winRate: 72, risk: 1.05 },
-      { label: "T7", pnl: 540, winRate: 66, risk: 1.2 },
-      { label: "T8", pnl: 120, winRate: 59, risk: 1.4 },
-      { label: "T9", pnl: -420, winRate: 33, risk: 2.1 },
-      { label: "T10", pnl: 880, winRate: 78, risk: 1.0 },
-    ],
+const EMPTY = {
+  stats: {
+    profitableTrades: 0,
+    lossTrades: 0,
+    capitalUsed: 0,
+    netPnL: 0,
+    bestTrade: { amount: 0, percent: 0 },
+    worstTrade: { amount: 0, percent: 0 },
+    streak: { value: 0, type: "none" },
   },
-  "30trades": {
-    stats: {
-      profitableTrades: 19,
-      lossTrades: 11,
-      capitalUsed: 38200,
-      netPnL: 5120,
-      bestTrade: { amount: 6120, percent: 31.2 },
-      worstTrade: { amount: -2140, percent: -12.4 },
-      streak: { value: 6, type: "winning" },
-    },
-    chartData: [
-      { label: "W1", pnl: 680, winRate: 63, risk: 1.4 },
-      { label: "W2", pnl: -220, winRate: 45, risk: 1.7 },
-      { label: "W3", pnl: 950, winRate: 71, risk: 1.1 },
-      { label: "W4", pnl: 1100, winRate: 76, risk: 1.0 },
-      { label: "W5", pnl: -360, winRate: 37, risk: 2.0 },
-      { label: "W6", pnl: 720, winRate: 67, risk: 1.3 },
-      { label: "W7", pnl: 430, winRate: 61, risk: 1.5 },
-      { label: "W8", pnl: 1500, winRate: 81, risk: 0.9 },
-      { label: "W9", pnl: -600, winRate: 29, risk: 2.3 },
-      { label: "W10", pnl: 890, winRate: 73, risk: 1.2 },
-    ],
-  },
-  "30days": {
-    stats: {
-      profitableTrades: 14,
-      lossTrades: 6,
-      capitalUsed: 24800,
-      netPnL: 3380,
-      bestTrade: { amount: 4860, percent: 24.7 },
-      worstTrade: { amount: -1620, percent: -10.9 },
-      streak: { value: 3, type: "losing" },
-    },
-    chartData: [
-      { label: "D1", pnl: 410, winRate: 60, risk: 1.3 },
-      { label: "D2", pnl: 560, winRate: 68, risk: 1.1 },
-      { label: "D3", pnl: -180, winRate: 46, risk: 1.7 },
-      { label: "D4", pnl: 730, winRate: 72, risk: 1.0 },
-      { label: "D5", pnl: 220, winRate: 64, risk: 1.2 },
-      { label: "D6", pnl: -330, winRate: 41, risk: 2.0 },
-      { label: "D7", pnl: 890, winRate: 79, risk: 0.95 },
-      { label: "D8", pnl: 640, winRate: 70, risk: 1.1 },
-      { label: "D9", pnl: -210, winRate: 39, risk: 1.9 },
-      { label: "D10", pnl: 1020, winRate: 83, risk: 0.9 },
-    ],
-  },
-  "3months": {
-    stats: {
-      profitableTrades: 41,
-      lossTrades: 22,
-      capitalUsed: 73000,
-      netPnL: 9340,
-      bestTrade: { amount: 7820, percent: 34.5 },
-      worstTrade: { amount: -2940, percent: -15.2 },
-      streak: { value: 5, type: "winning" },
-    },
-    chartData: [
-      { label: "M1", pnl: 520, winRate: 61, risk: 1.4 },
-      { label: "M2", pnl: 840, winRate: 69, risk: 1.2 },
-      { label: "M3", pnl: -290, winRate: 44, risk: 1.8 },
-      { label: "M4", pnl: 1280, winRate: 78, risk: 1.0 },
-      { label: "M5", pnl: 610, winRate: 66, risk: 1.3 },
-      { label: "M6", pnl: -440, winRate: 35, risk: 2.2 },
-      { label: "M7", pnl: 970, winRate: 74, risk: 1.1 },
-      { label: "M8", pnl: 1080, winRate: 75, risk: 1.0 },
-      { label: "M9", pnl: -220, winRate: 49, risk: 1.8 },
-      { label: "M10", pnl: 1420, winRate: 82, risk: 0.95 },
-    ],
-  },
-  "6months": {
-    stats: {
-      profitableTrades: 73,
-      lossTrades: 41,
-      capitalUsed: 121000,
-      netPnL: 14680,
-      bestTrade: { amount: 9980, percent: 38.1 },
-      worstTrade: { amount: -4120, percent: -18.4 },
-      streak: { value: 7, type: "winning" },
-    },
-    chartData: [
-      { label: "J1", pnl: 760, winRate: 64, risk: 1.3 },
-      { label: "J2", pnl: 990, winRate: 70, risk: 1.2 },
-      { label: "J3", pnl: -310, winRate: 43, risk: 1.9 },
-      { label: "J4", pnl: 1320, winRate: 79, risk: 1.0 },
-      { label: "J5", pnl: 850, winRate: 68, risk: 1.2 },
-      { label: "J6", pnl: -480, winRate: 37, risk: 2.1 },
-      { label: "J7", pnl: 1140, winRate: 77, risk: 1.05 },
-      { label: "J8", pnl: 1210, winRate: 80, risk: 0.98 },
-      { label: "J9", pnl: -360, winRate: 40, risk: 2.0 },
-      { label: "J10", pnl: 1480, winRate: 84, risk: 0.92 },
-    ],
-  },
-  "1year": {
-    stats: {
-      profitableTrades: 132,
-      lossTrades: 87,
-      capitalUsed: 215000,
-      netPnL: 24210,
-      bestTrade: { amount: 12850, percent: 42.6 },
-      worstTrade: { amount: -6030, percent: -21.5 },
-      streak: { value: 8, type: "winning" },
-    },
-    chartData: [
-      { label: "Y1", pnl: 890, winRate: 66, risk: 1.2 },
-      { label: "Y2", pnl: 1180, winRate: 71, risk: 1.1 },
-      { label: "Y3", pnl: -410, winRate: 41, risk: 1.9 },
-      { label: "Y4", pnl: 1560, winRate: 81, risk: 0.96 },
-      { label: "Y5", pnl: 980, winRate: 69, risk: 1.15 },
-      { label: "Y6", pnl: -520, winRate: 38, risk: 2.0 },
-      { label: "Y7", pnl: 1360, winRate: 77, risk: 1.02 },
-      { label: "Y8", pnl: 1440, winRate: 79, risk: 0.99 },
-      { label: "Y9", pnl: -380, winRate: 43, risk: 1.85 },
-      { label: "Y10", pnl: 1620, winRate: 85, risk: 0.9 },
-    ],
-  },
+  chartData: [] as { label: string; pnl: number; winRate: number; risk: number }[],
 };
 
 const statCards = [
@@ -185,11 +49,16 @@ function formatCurrency(value: number) {
 
 export default function Dashboard() {
   const { UserID } = useUserStore();
-  const { data: dashboardData, isPending: isLoadingDashboard, refetch } = useGetDashboardData({ userId: UserID, startDate: "2026-01-01", endDate: "2026-12-31", tradeCount: 10 });
-  const [selectedFilter, setSelectedFilter] = useState<FilterKey>("30days");
-  console.log("Dashboard data from API:", dashboardData);
-
-  const currentData = useMemo(() => analyticsData[selectedFilter], [selectedFilter]);
+  const [selectedFilter, setSelectedFilter] = useState<DashboardFilter>("30days");
+  const { data, isPending, error } = useGetDashboardData(UserID, selectedFilter);
+  const currentData: typeof EMPTY = data ?? EMPTY;
+  const status = error
+    ? error.message
+    : isPending
+      ? "Loading trades…"
+      : currentData.chartData.length === 0
+        ? "No closed trades in this period"
+        : `${currentData.chartData.length} closed trades`;
 
   const pnlSeries = [{
     name: "P/L",
@@ -295,7 +164,7 @@ export default function Dashboard() {
                 <h2 className="text-lg font-semibold text-slate-900">Profit / loss trend</h2>
                 <p className="text-sm text-slate-500">Bar chart for realized P/L across the selected window.</p>
               </div>
-              <div className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-700">Live mock data</div>
+              <div className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-700">{status}</div>
             </div>
             <Graph
               type="bar"
@@ -333,7 +202,7 @@ export default function Dashboard() {
           <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <div className="mb-4">
               <h2 className="text-lg font-semibold text-slate-900">Risk profile</h2>
-              <p className="text-sm text-slate-500">A quick look at the average risk per trade for the active selection.</p>
+              <p className="text-sm text-slate-500">Risk/reward of each trade in the selection.</p>
             </div>
             <Graph
               type="area"
